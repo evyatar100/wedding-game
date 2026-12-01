@@ -154,6 +154,12 @@ body[data-layout="under"] #gr{font-size:18px;line-height:1.4}
 .panel-actions{gap:6px}
 #done,#home{min-height:44px}
 #gr{min-height:4.2em}
+#sheet-thanks[hidden],#sheet-greet[hidden]{display:none !important}
+.thanks-row{display:flex;direction:rtl;align-items:flex-end;justify-content:center;gap:10px;margin-top:4px}
+.thanks-row .px{background-repeat:no-repeat;image-rendering:pixelated;image-rendering:crisp-edges;border:3px solid var(--hedge);background-color:#d5e0d4;box-sizing:content-box;flex:0 0 auto}
+.thanks-h{margin:10px 0 4px;font:500 18px/1.3 var(--game);color:var(--plum);text-align:center}
+#thanks-greet-text{font:500 18px/1.45 var(--game);color:var(--ink);text-align:center;white-space:pre-wrap}
+#thanks-bye{margin:12px 0 2px;font:500 17px/1.45 var(--game);color:var(--ink);text-align:center}
 </style>
 </head>
 <body data-layout="side">
@@ -171,9 +177,23 @@ body[data-layout="under"] #gr{font-size:18px;line-height:1.4}
 <div id="hint"><span id="hint-t"></span></div>
 <aside id="panel" aria-live="polite">
   <button id="x" type="button">&#10005;</button>
+  <div id="sheet-greet">
   <div id="who" dir="auto"></div>
   <div class="pic"><div id="sprite-view" class="px" role="img"></div></div>
   <div id="gr" dir="auto"></div>
+  </div>
+  <div id="sheet-thanks" hidden>
+    <div class="thanks-row">
+      <div id="sprite-shira" class="px flank" role="img" aria-label="שירה"></div>
+      <div id="sprite-guest" class="px" role="img"></div>
+      <div id="sprite-evyatar" class="px flank" role="img" aria-label="אביתר"></div>
+    </div>
+    <div id="thanks-greet">
+      <div class="thanks-h">הברכה שלכם:</div>
+      <div id="thanks-greet-text" dir="auto"></div>
+    </div>
+    <p id="thanks-bye">תודה שבאתם לשמוח איתנו. אוהבים שירה ואביתר</p>
+  </div>
   <div class="panel-actions">
     <button id="done" type="button">סגירה</button>
     <a id="home" href="/">לעמוד הראשי</a>
@@ -1237,8 +1257,9 @@ function computeLayout() {
     const avail = Math.max(160, ih - bar - ins.b);
     let stageH = avail;
     if (kSelected) {
-      stageH = Math.round(avail * 0.52);
-      stageH = Math.max(200, Math.min(stageH, avail - 380));
+      const reserve = KBODY.dataset.sheet === 'thanks' ? 470 : 380;
+      stageH = Math.round(avail * (KBODY.dataset.sheet === 'thanks' ? 0.44 : 0.52));
+      stageH = Math.max(180, Math.min(stageH, avail - reserve));
     }
     LAY.k = stageH / SH;
     LAY.oy = bar;
@@ -1334,14 +1355,18 @@ async function kBoot() {
     if (raw === '/wedding-game' || raw.indexOf('/wedding-game/') === 0) return '/wedding-game';
     return '';
   }
-  function readSlug() {
+  function parseRoute() {
     let p = normPath(location.pathname);
     const b = siteBase();
     if (b && (p === b || p.indexOf(b + '/') === 0)) p = p.slice(b.length) || '/';
-    const parts = p.split('/').filter(Boolean);
-    if (parts.length === 1 && (parts[0] === 'index.html' || parts[0] === '404.html')) return '';
-    return parts.length === 1 ? parts[0] : '';
+    let parts = p.split('/').filter(Boolean);
+    if (parts.length === 1 && (parts[0] === 'index.html' || parts[0] === '404.html')) parts = [];
+    if (parts.length === 2 && parts[1] === 'thanks') return {slug: parts[0], thanks: true};
+    if (parts.length === 1) return {slug: parts[0], thanks: false};
+    return {slug: '', thanks: false, stray: parts.length > 0};
   }
+  function readSlug() { return parseRoute().slug; }
+  function readThanks() { return parseRoute().thanks; }
   function writeSlug(slug, mode) {
     const b = siteBase();
     const dest = (b || '') + (slug ? '/' + encodeURIComponent(slug) : '/');
@@ -1388,6 +1413,11 @@ async function kBoot() {
       view.style.backgroundImage = 'none';
       view.parentElement.hidden = true;
     }
+    const thanksBox = kq('#sheet-thanks');
+    const greetBox = kq('#sheet-greet');
+    if (thanksBox) thanksBox.hidden = true;
+    if (greetBox) greetBox.hidden = false;
+    KBODY.dataset.sheet = 'greet';
     const gr = kq('#gr');
     const text = g ? (g.greeting || '') : '';
     gr.textContent = text; gr.scrollTop = 0; gr.hidden = !text;
@@ -1396,7 +1426,7 @@ async function kBoot() {
   }
   function deselect() {
     if (!kSelected) return;
-    release(); delete KBODY.dataset.selected; r.fit();
+    release(); delete KBODY.dataset.selected; delete KBODY.dataset.sheet; r.fit();
     routeHome();
   }
 
@@ -1536,19 +1566,58 @@ async function kBoot() {
     }
     select(a);
   }
+  function paintSprite(el, art, scale, label) {
+    if (!el) return;
+    if (!art || !art.walk) { el.hidden = true; el.style.backgroundImage = 'none'; return; }
+    el.hidden = false;
+    el.style.width = (art.fw * scale) + 'px';
+    el.style.height = (art.fh * scale) + 'px';
+    el.style.backgroundImage = 'url("' + art.walk.src + '")';
+    el.style.backgroundSize = (art.fw * 4 * scale) + 'px ' + (art.fh * 4 * scale) + 'px';
+    el.style.backgroundPosition = '0px 0px';
+    if (label) el.setAttribute('aria-label', label);
+  }
+  function showThanks(a) {
+    const g = guestById.get(a.id);
+    const text = g ? (g.greeting || '') : '';
+    const block = kq('#thanks-greet');
+    if (text) { kq('#thanks-greet-text').textContent = text; block.hidden = false; }
+    else block.hidden = true;
+    const who = g ? (g.who || g.name || '') : (a.displayName || '');
+    paintSprite(kq('#sprite-guest'), a.art, 3, who);
+    const shira = actorById('couple:shira'), evyatar = actorById('couple:evyatar');
+    paintSprite(kq('#sprite-shira'), shira && shira.art, 2, 'שירה');
+    paintSprite(kq('#sprite-evyatar'), evyatar && evyatar.art, 2, 'אביתר');
+    kq('#sheet-greet').hidden = true;
+    kq('#sheet-thanks').hidden = false;
+    KBODY.dataset.sheet = 'thanks';
+    KBODY.dataset.selected = '1';
+    r.fit();
+  }
   function applyRoute() {
-    const slug = readSlug();
+    const rawPath = location.pathname;
+    if (rawPath.length > 1 && rawPath.endsWith('/') && rawPath !== (siteBase() + '/')) {
+      history.replaceState(history.state, '', rawPath.slice(0, -1) + location.search + location.hash);
+    }
+    const route = parseRoute();
+    const slug = route.slug;
     const id = slug ? ROUTES.bySlug[slug] : '';
     routeLock = true;
     try {
       if (!id) {
         if (kSelected) deselect();
-        if (slug) writeSlug('', 'replace');
+        if (slug || route.stray) writeSlug('', 'replace');
         return;
       }
       const a = actorById(id);
       if (!a) { writeSlug('', 'replace'); return; }
+      if (route.thanks && (id === 'couple:shira' || id === 'couple:evyatar')) {
+        writeSlug(slug, 'replace');
+        if (kSelected !== a) focusPerson(a);
+        return;
+      }
       if (kSelected !== a) focusPerson(a);
+      if (route.thanks) showThanks(a);
     } finally { routeLock = false; }
   }
   addEventListener('popstate', function () { if (KBODY.dataset.ready) applyRoute(); });
